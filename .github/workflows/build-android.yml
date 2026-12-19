@@ -82,43 +82,45 @@ jobs:
               raise SystemExit("Hint button enable anchor not found")
           code = code.replace(hint_old, hint_new, 1)
 
-          old_hint = """    private void showHint() {
-                  if (paused || stageWon || gameOver) return;
-                  if (score < 10) { Toast.makeText(this, "برای راهنما به ۱۰ امتیاز نیاز داری.", Toast.LENGTH_SHORT).show(); return; }
-                  hintPath = pathTo(crystals.isEmpty() ? exit : crystals.get(0)); hintUntil = System.currentTimeMillis() + 2400L; score -= 10; updateHud();
-              }"""
-          new_hint = """    private void showHint() {
-                  if (paused || stageWon || gameOver) return;
-                  if (score < 10) {
-                      Toast.makeText(this, "برای استفاده از راهنما، اول یک کریستال جمع کن.", Toast.LENGTH_SHORT).show();
-                      return;
-                  }
-                  List<Point> bestPath = null;
-                  if (crystals.isEmpty()) {
-                      bestPath = pathTo(exit);
-                  } else {
-                      int shortest = Integer.MAX_VALUE;
-                      for (Point crystal : crystals) {
-                          List<Point> candidate = pathTo(crystal);
-                          if (!candidate.isEmpty() && candidate.size() < shortest) {
-                              shortest = candidate.size();
-                              bestPath = candidate;
-                          }
-                      }
-                  }
-                  if (bestPath == null || bestPath.isEmpty()) {
-                      Toast.makeText(this, "مسیر راهنما پیدا نشد؛ دوباره امتحان کن.", Toast.LENGTH_SHORT).show();
-                      return;
-                  }
-                  hintPath = bestPath;
-                  hintUntil = System.currentTimeMillis() + 5000L;
-                  score -= 10;
-                  Toast.makeText(this, crystals.isEmpty() ? "مسیر دروازه خروج نمایش داده شد." : "مسیر نزدیک‌ترین کریستال نمایش داده شد.", Toast.LENGTH_SHORT).show();
-                  updateHud();
-              }"""
-          if old_hint not in code:
-              raise SystemExit("showHint method anchor not found")
-          code = code.replace(old_hint, new_hint, 1)
+          hint_start = "    private void showHint() {"
+          hint_end = "    private Theme theme()"
+          if hint_start not in code or hint_end not in code:
+              raise SystemExit("showHint method boundaries not found")
+          start = code.index(hint_start)
+          end = code.index(hint_end, start)
+          new_hint = "\\n".join([
+              "    private void showHint() {",
+              "        if (paused || stageWon || gameOver) return;",
+              "        if (score < 10) {",
+              "            Toast.makeText(this, \"برای استفاده از راهنما، اول یک کریستال جمع کن.\", Toast.LENGTH_SHORT).show();",
+              "            return;",
+              "        }",
+              "        List<Point> bestPath = null;",
+              "        if (crystals.isEmpty()) {",
+              "            bestPath = pathTo(exit);",
+              "        } else {",
+              "            int shortest = Integer.MAX_VALUE;",
+              "            for (Point crystal : crystals) {",
+              "                List<Point> candidate = pathTo(crystal);",
+              "                if (!candidate.isEmpty() && candidate.size() < shortest) {",
+              "                    shortest = candidate.size();",
+              "                    bestPath = candidate;",
+              "                }",
+              "            }",
+              "        }",
+              "        if (bestPath == null || bestPath.isEmpty()) {",
+              "            Toast.makeText(this, \"مسیر راهنما پیدا نشد؛ دوباره امتحان کن.\", Toast.LENGTH_SHORT).show();",
+              "            return;",
+              "        }",
+              "        hintPath = bestPath;",
+              "        hintUntil = System.currentTimeMillis() + 5000L;",
+              "        score -= 10;",
+              "        Toast.makeText(this, crystals.isEmpty() ? \"مسیر دروازه خروج نمایش داده شد.\" : \"مسیر نزدیک‌ترین کریستال نمایش داده شد.\", Toast.LENGTH_SHORT).show();",
+              "        updateHud();",
+              "    }",
+              ""
+          ])
+          code = code[:start] + new_hint + code[end:]
           if "root.addView(nextButton, nextParams);" not in code:
               raise SystemExit("Next-level button was not attached")
           if "hintUntil = System.currentTimeMillis() + 5000L;" not in code:

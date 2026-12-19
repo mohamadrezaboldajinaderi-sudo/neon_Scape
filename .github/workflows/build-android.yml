@@ -1,0 +1,100 @@
+name: Build Neon Maze Android
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "android-source/**"
+      - "app/**"
+      - "settings.gradle"
+      - "build.gradle"
+      - "gradle.properties"
+      - ".github/workflows/build-android.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-build
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android 16 SDK
+        run: |
+          yes | sdkmanager --licenses
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" "platform-tools"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Restore native Java source
+        shell: bash
+        run: |
+          mkdir -p app/src/main/java/ir/neonescape/game
+          base64 --decode android-source/MainActivity.java.gz.b64 | gzip --decompress > app/src/main/java/ir/neonescape/game/MainActivity.java
+          test -s app/src/main/java/ir/neonescape/game/MainActivity.java
+
+      - name: Build debug and release APKs
+        run: |
+          gradle --no-daemon clean :app:assembleDebug :app:assembleRelease
+
+      - name: Verify APKs and permission policy
+        shell: bash
+        run: |
+          DEBUG_APK="app/build/outputs/apk/debug/app-debug.apk"
+          RELEASE_APK="app/build/outputs/apk/release/app-release-unsigned.apk"
+          test -s "$DEBUG_APK"
+          test -s "$RELEASE_APK"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$DEBUG_APK"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump permissions "$DEBUG_APK" > /tmp/neon-permissions.txt
+          if grep -qi "android.permission.INTERNET" /tmp/neon-permissions.txt; then
+            echo "Unexpected INTERNET permission detected."
+            cat /tmp/neon-permissions.txt
+            exit 1
+          fi
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$DEBUG_APK" | head -n 8
+
+      - name: Prepare deliverables
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk dist/Neon-Maze-TEST.apk
+          cp app/build/outputs/apk/release/app-release-unsigned.apk dist/Neon-Maze-RELEASE-UNSIGNED.apk
+          cat > dist/IMPORTANT.txt <<'TXT'
+          Neon Maze Android build
+
+          Neon-Maze-TEST.apk is a debug-signed test build. It is for installation and testing only.
+          Do NOT upload the debug APK to Myket.
+
+          Neon-Maze-RELEASE-UNSIGNED.apk is not installable until it is signed with the app owner's private release keystore.
+          Keep that keystore and its password private and backed up. Do not put them in the public GitHub repository.
+
+          Myket submission must use a private release signature. Myket acceptance cannot be guaranteed by a build.
+          TXT
+          zip -qr dist/Neon-Maze-Android-Source.zip             settings.gradle build.gradle gradle.properties app docs metadata android-source README.md
+
+      - name: Upload APKs and source archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: neon-maze-android-build
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14

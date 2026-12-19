@@ -24,3 +24,7 @@ HTML5 Canvas، CSS و JavaScript خالص.
 
 ## انتشار
 گردش‌کار GitHub Actions در `.github/workflows/pages.yml` برای انتشار این بازی در GitHub Pages آماده شده است.
+
+
+## نسخه وب
+صفحه اصلی بازی در فایل `index.html` قرار دارد و برای اجرای مستقیم در مرورگر طراحی شده است.

@@ -88,7 +88,7 @@ jobs:
               raise SystemExit("showHint method boundaries not found")
           start = code.index(hint_start)
           end = code.index(hint_end, start)
-          new_hint = "\\n".join([
+          new_hint = "\n".join([
               "    private void showHint() {",
               "        if (paused || stageWon || gameOver) return;",
               "        if (score < 10) {",
@@ -125,7 +125,7 @@ jobs:
               raise SystemExit("Next-level button was not attached")
           if "hintUntil = System.currentTimeMillis() + 5000L;" not in code:
               raise SystemExit("Hint duration patch failed")
-                    source.write_text(code, encoding="utf-8")
+          source.write_text(code, encoding="utf-8")
           PY
           grep -Fq "Arrays.fill(row, 1)" app/src/main/java/ir/neonescape/game/MainActivity.java
 

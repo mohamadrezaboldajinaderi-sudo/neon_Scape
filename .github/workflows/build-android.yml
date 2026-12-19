@@ -54,6 +54,22 @@ jobs:
           mkdir -p app/src/main/java/ir/neonescape/game
           base64 --decode android-source/MainActivity.java.gz.b64 | gzip --decompress > app/src/main/java/ir/neonescape/game/MainActivity.java
           test -s app/src/main/java/ir/neonescape/game/MainActivity.java
+          python3 - <<'PY'
+          from pathlib import Path
+          source = Path("app/src/main/java/ir/neonescape/game/MainActivity.java")
+          code = source.read_text(encoding="utf-8")
+          maze_init = "int[][] map = new int[side][side];"
+          maze_fix = maze_init + "\n        for (int[] row : map) java.util.Arrays.fill(row, 1);"
+          if maze_init not in code:
+              raise SystemExit("Maze initialization anchor not found")
+          code = code.replace(maze_init, maze_fix, 1)
+          old_toast = 'Toast.makeText(this, "+۱۵ امتیاز و ۸ ثانیه زمان", Toast.LENGTH_SHORT).show();'
+          new_toast = 'Toast.makeText(this, "practice".equals(mode) ? "+۱۵ امتیاز" : "+۱۵ امتیاز و ۸ ثانیه زمان", Toast.LENGTH_SHORT).show();'
+          if old_toast in code:
+              code = code.replace(old_toast, new_toast, 1)
+          source.write_text(code, encoding="utf-8")
+          PY
+          grep -Fq "Arrays.fill(row, 1)" app/src/main/java/ir/neonescape/game/MainActivity.java
 
       - name: Build debug and release APKs
         run: |

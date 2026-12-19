@@ -67,7 +67,63 @@ jobs:
           new_toast = 'Toast.makeText(this, "practice".equals(mode) ? "+۱۵ امتیاز" : "+۱۵ امتیاز و ۸ ثانیه زمان", Toast.LENGTH_SHORT).show();'
           if old_toast in code:
               code = code.replace(old_toast, new_toast, 1)
-          source.write_text(code, encoding="utf-8")
+          controls_anchor = "root.addView(controls, cp);"
+          controls_patch = controls_anchor + """
+                  LinearLayout.LayoutParams nextParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
+                  nextParams.setMargins(0, dp(4), 0, dp(2));
+                  root.addView(nextButton, nextParams);"""
+          if controls_anchor not in code:
+              raise SystemExit("Next-level button insertion anchor not found")
+          code = code.replace(controls_anchor, controls_patch, 1)
+
+          hint_old = "hintButton.setEnabled(!paused && !stageWon && !gameOver && score >= 10);"
+          hint_new = "hintButton.setEnabled(!paused && !stageWon && !gameOver);"
+          if hint_old not in code:
+              raise SystemExit("Hint button enable anchor not found")
+          code = code.replace(hint_old, hint_new, 1)
+
+          old_hint = """    private void showHint() {
+                  if (paused || stageWon || gameOver) return;
+                  if (score < 10) { Toast.makeText(this, "برای راهنما به ۱۰ امتیاز نیاز داری.", Toast.LENGTH_SHORT).show(); return; }
+                  hintPath = pathTo(crystals.isEmpty() ? exit : crystals.get(0)); hintUntil = System.currentTimeMillis() + 2400L; score -= 10; updateHud();
+              }"""
+          new_hint = """    private void showHint() {
+                  if (paused || stageWon || gameOver) return;
+                  if (score < 10) {
+                      Toast.makeText(this, "برای استفاده از راهنما، اول یک کریستال جمع کن.", Toast.LENGTH_SHORT).show();
+                      return;
+                  }
+                  List<Point> bestPath = null;
+                  if (crystals.isEmpty()) {
+                      bestPath = pathTo(exit);
+                  } else {
+                      int shortest = Integer.MAX_VALUE;
+                      for (Point crystal : crystals) {
+                          List<Point> candidate = pathTo(crystal);
+                          if (!candidate.isEmpty() && candidate.size() < shortest) {
+                              shortest = candidate.size();
+                              bestPath = candidate;
+                          }
+                      }
+                  }
+                  if (bestPath == null || bestPath.isEmpty()) {
+                      Toast.makeText(this, "مسیر راهنما پیدا نشد؛ دوباره امتحان کن.", Toast.LENGTH_SHORT).show();
+                      return;
+                  }
+                  hintPath = bestPath;
+                  hintUntil = System.currentTimeMillis() + 5000L;
+                  score -= 10;
+                  Toast.makeText(this, crystals.isEmpty() ? "مسیر دروازه خروج نمایش داده شد." : "مسیر نزدیک‌ترین کریستال نمایش داده شد.", Toast.LENGTH_SHORT).show();
+                  updateHud();
+              }"""
+          if old_hint not in code:
+              raise SystemExit("showHint method anchor not found")
+          code = code.replace(old_hint, new_hint, 1)
+          if "root.addView(nextButton, nextParams);" not in code:
+              raise SystemExit("Next-level button was not attached")
+          if "hintUntil = System.currentTimeMillis() + 5000L;" not in code:
+              raise SystemExit("Hint duration patch failed")
+                    source.write_text(code, encoding="utf-8")
           PY
           grep -Fq "Arrays.fill(row, 1)" app/src/main/java/ir/neonescape/game/MainActivity.java
 

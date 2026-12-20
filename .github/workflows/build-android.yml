@@ -35,7 +35,7 @@ jobs:
       - name: Install Android 16 SDK platform and build tools
         shell: bash
         run: |
-          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT}}"
+          SDK_ROOT="\${ANDROID_HOME:-\${ANDROID_SDK_ROOT}}"
           SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
           if [ ! -x "$SDKMANAGER" ]; then
             SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager | sort | tail -n 1)"
@@ -133,40 +133,81 @@ jobs:
         run: |
           gradle --no-daemon clean :app:assembleDebug :app:assembleRelease
 
+      - name: Sign release APK with private keystore
+        shell: bash
+        env:
+          RELEASE_KEYSTORE_BASE64: \${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_STORE_PASSWORD: \${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: \${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: \${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$RELEASE_KEYSTORE_BASE64"
+          test -n "$RELEASE_STORE_PASSWORD"
+          test -n "$RELEASE_KEY_ALIAS"
+          test -n "$RELEASE_KEY_PASSWORD"
+
+          KEYSTORE="$RUNNER_TEMP/neon-maze-release.jks"
+          UNSIGNED_APK="app/build/outputs/apk/release/app-release-unsigned.apk"
+          SIGNED_APK="app/build/outputs/apk/release/Neon-Maze-RELEASE.apk"
+          trap 'rm -f "$KEYSTORE"' EXIT
+
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
+          chmod 600 "$KEYSTORE"
+          test -s "$KEYSTORE"
+          unset RELEASE_KEYSTORE_BASE64
+
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" sign \
+            --ks "$KEYSTORE" \
+            --ks-key-alias "$RELEASE_KEY_ALIAS" \
+            --ks-pass env:RELEASE_STORE_PASSWORD \
+            --key-pass env:RELEASE_KEY_PASSWORD \
+            --out "$SIGNED_APK" \
+            "$UNSIGNED_APK"
+
+          test -s "$SIGNED_APK"
+
       - name: Verify APKs and permission policy
         shell: bash
         run: |
+          set -euo pipefail
           DEBUG_APK="app/build/outputs/apk/debug/app-debug.apk"
-          RELEASE_APK="app/build/outputs/apk/release/app-release-unsigned.apk"
+          RELEASE_APK="app/build/outputs/apk/release/Neon-Maze-RELEASE.apk"
           test -s "$DEBUG_APK"
           test -s "$RELEASE_APK"
+
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$DEBUG_APK"
-          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump permissions "$DEBUG_APK" > /tmp/neon-permissions.txt
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$RELEASE_APK"
+
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump permissions "$RELEASE_APK" > /tmp/neon-permissions.txt
           if grep -qi "android.permission.INTERNET" /tmp/neon-permissions.txt; then
             echo "Unexpected INTERNET permission detected."
             cat /tmp/neon-permissions.txt
             exit 1
           fi
-          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$DEBUG_APK" | head -n 8
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$RELEASE_APK" | head -n 8
 
       - name: Prepare deliverables
         shell: bash
         run: |
+          set -euo pipefail
           mkdir -p dist
           cp app/build/outputs/apk/debug/app-debug.apk dist/Neon-Maze-TEST.apk
-          cp app/build/outputs/apk/release/app-release-unsigned.apk dist/Neon-Maze-RELEASE-UNSIGNED.apk
+          cp app/build/outputs/apk/release/Neon-Maze-RELEASE.apk dist/Neon-Maze-RELEASE.apk
           cat > dist/IMPORTANT.txt <<'TXT'
           Neon Maze Android build
 
-          Neon-Maze-TEST.apk is a debug-signed test build. It is for installation and testing only.
+          Neon-Maze-TEST.apk is a debug-signed test build. It is for testing only.
           Do NOT upload the debug APK to Myket.
 
-          Neon-Maze-RELEASE-UNSIGNED.apk is not installable until it is signed with the app owner's private release keystore.
-          Keep that keystore and its password private and backed up. Do not put them in the public GitHub repository.
+          Neon-Maze-RELEASE.apk is signed with the app owner's private release keystore.
+          Keep that keystore and its passwords private and backed up. Do not put them in the GitHub repository.
 
-          Myket submission must use a private release signature. Myket acceptance cannot be guaranteed by a build.
+          Install and test the signed release APK before submitting it to Myket.
+          Store acceptance is subject to Myket's review and requirements.
           TXT
-          zip -qr dist/Neon-Maze-Android-Source.zip             settings.gradle build.gradle gradle.properties app docs metadata android-source README.md
+          zip -qr dist/Neon-Maze-Android-Source.zip \
+            settings.gradle build.gradle gradle.properties app docs metadata android-source README.md
 
       - name: Upload APKs and source archive
         uses: actions/upload-artifact@v4

@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "android-source/**"
+      - "android-assets/**"
       - "app/**"
       - "settings.gradle"
       - "build.gradle"
@@ -48,85 +49,109 @@ jobs:
         with:
           gradle-version: "8.11.1"
 
-      - name: Restore native Java source
+      - name: Restore native Java source and game assets
         shell: bash
         run: |
-          mkdir -p app/src/main/java/ir/neonescape/game
+          mkdir -p app/src/main/java/ir/neonescape/game app/src/main/res/drawable-nodpi app/src/main/res/raw app/src/main/res/drawable
           base64 --decode android-source/MainActivity.java.gz.b64 | gzip --decompress > app/src/main/java/ir/neonescape/game/MainActivity.java
           test -s app/src/main/java/ir/neonescape/game/MainActivity.java
+          for encoded in android-assets/*.b64; do
+            name="$(basename "$encoded" .b64)"
+            case "$name" in
+              *.png) target="app/src/main/res/drawable-nodpi/$name" ;;
+              *.ogg) target="app/src/main/res/raw/$name" ;;
+              *) echo "Unsupported Android asset: $name"; exit 1 ;;
+            esac
+            base64 --decode "$encoded" > "$target"
+            test -s "$target"
+          done
           python3 - <<'PY'
           from pathlib import Path
           source = Path("app/src/main/java/ir/neonescape/game/MainActivity.java")
           code = source.read_text(encoding="utf-8")
+
           maze_init = "int[][] map = new int[side][side];"
-          maze_fix = maze_init + "\n        for (int[] row : map) java.util.Arrays.fill(row, 1);"
-          if maze_init not in code:
-              raise SystemExit("Maze initialization anchor not found")
-          code = code.replace(maze_init, maze_fix, 1)
+          maze_fill = "for (int[] row : map) java.util.Arrays.fill(row, 1);"
+          if maze_fill not in code:
+              if maze_init not in code:
+                  raise SystemExit("Maze initialization anchor not found")
+              code = code.replace(maze_init, maze_init + "\n        " + maze_fill, 1)
+
           old_toast = 'Toast.makeText(this, "+۱۵ امتیاز و ۸ ثانیه زمان", Toast.LENGTH_SHORT).show();'
           new_toast = 'Toast.makeText(this, "practice".equals(mode) ? "+۱۵ امتیاز" : "+۱۵ امتیاز و ۸ ثانیه زمان", Toast.LENGTH_SHORT).show();'
           if old_toast in code:
               code = code.replace(old_toast, new_toast, 1)
+          elif new_toast not in code:
+              raise SystemExit("Energy toast anchor not found")
+
           controls_anchor = "root.addView(controls, cp);"
+          next_button_add = "root.addView(nextButton, nextParams);"
           controls_patch = controls_anchor + """
                   LinearLayout.LayoutParams nextParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
                   nextParams.setMargins(0, dp(4), 0, dp(2));
                   root.addView(nextButton, nextParams);"""
-          if controls_anchor not in code:
-              raise SystemExit("Next-level button insertion anchor not found")
-          code = code.replace(controls_anchor, controls_patch, 1)
+          if next_button_add not in code:
+              if controls_anchor not in code:
+                  raise SystemExit("Next-level button insertion anchor not found")
+              code = code.replace(controls_anchor, controls_patch, 1)
 
           hint_old = "hintButton.setEnabled(!paused && !stageWon && !gameOver && score >= 10);"
           hint_new = "hintButton.setEnabled(!paused && !stageWon && !gameOver);"
-          if hint_old not in code:
+          if hint_old in code:
+              code = code.replace(hint_old, hint_new, 1)
+          elif hint_new not in code:
               raise SystemExit("Hint button enable anchor not found")
-          code = code.replace(hint_old, hint_new, 1)
 
-          hint_start = "    private void showHint() {"
-          hint_end = "    private Theme theme()"
-          if hint_start not in code or hint_end not in code:
-              raise SystemExit("showHint method boundaries not found")
-          start = code.index(hint_start)
-          end = code.index(hint_end, start)
-          new_hint = "\n".join([
-              "    private void showHint() {",
-              "        if (paused || stageWon || gameOver) return;",
-              "        if (score < 10) {",
-              "            Toast.makeText(this, \"برای استفاده از راهنما، اول یک کریستال جمع کن.\", Toast.LENGTH_SHORT).show();",
-              "            return;",
-              "        }",
-              "        List<Point> bestPath = null;",
-              "        if (crystals.isEmpty()) {",
-              "            bestPath = pathTo(exit);",
-              "        } else {",
-              "            int shortest = Integer.MAX_VALUE;",
-              "            for (Point crystal : crystals) {",
-              "                List<Point> candidate = pathTo(crystal);",
-              "                if (!candidate.isEmpty() && candidate.size() < shortest) {",
-              "                    shortest = candidate.size();",
-              "                    bestPath = candidate;",
-              "                }",
-              "            }",
-              "        }",
-              "        if (bestPath == null || bestPath.isEmpty()) {",
-              "            Toast.makeText(this, \"مسیر راهنما پیدا نشد؛ دوباره امتحان کن.\", Toast.LENGTH_SHORT).show();",
-              "            return;",
-              "        }",
-              "        hintPath = bestPath;",
-              "        hintUntil = System.currentTimeMillis() + 5000L;",
-              "        score -= 10;",
-              "        Toast.makeText(this, crystals.isEmpty() ? \"مسیر دروازه خروج نمایش داده شد.\" : \"مسیر نزدیک‌ترین کریستال نمایش داده شد.\", Toast.LENGTH_SHORT).show();",
-              "        updateHud();",
-              "    }",
-              ""
-          ])
-          code = code[:start] + new_hint + code[end:]
-          if "root.addView(nextButton, nextParams);" not in code:
+          if "hintsUsed++;" not in code:
+              hint_start = "    private void showHint() {"
+              hint_end = "    private Theme theme()"
+              if hint_start not in code or hint_end not in code:
+                  raise SystemExit("showHint method boundaries not found")
+              start = code.index(hint_start)
+              end = code.index(hint_end, start)
+              new_hint = "\n".join([
+                  "    private void showHint() {",
+                  "        if (paused || stageWon || gameOver) return;",
+                  "        if (score < 10) {",
+                  "            Toast.makeText(this, \"برای استفاده از راهنما، اول یک کریستال جمع کن.\", Toast.LENGTH_SHORT).show();",
+                  "            return;",
+                  "        }",
+                  "        List<Point> bestPath = null;",
+                  "        if (crystals.isEmpty()) {",
+                  "            bestPath = pathTo(exit);",
+                  "        } else {",
+                  "            int shortest = Integer.MAX_VALUE;",
+                  "            for (Point crystal : crystals) {",
+                  "                List<Point> candidate = pathTo(crystal);",
+                  "                if (!candidate.isEmpty() && candidate.size() < shortest) {",
+                  "                    shortest = candidate.size();",
+                  "                    bestPath = candidate;",
+                  "                }",
+                  "            }",
+                  "        }",
+                  "        if (bestPath == null || bestPath.isEmpty()) {",
+                  "            Toast.makeText(this, \"مسیر راهنما پیدا نشد؛ دوباره امتحان کن.\", Toast.LENGTH_SHORT).show();",
+                  "            return;",
+                  "        }",
+                  "        hintPath = bestPath;",
+                  "        hintsUsed++;",
+                  "        playSfx(sfxMove);",
+                  "        hintUntil = System.currentTimeMillis() + 5000L;",
+                  "        score -= 10;",
+                  "        Toast.makeText(this, crystals.isEmpty() ? \"مسیر دروازه خروج نمایش داده شد.\" : \"مسیر نزدیک‌ترین کریستال نمایش داده شد.\", Toast.LENGTH_SHORT).show();",
+                  "        updateHud();",
+                  "    }",
+                  ""
+              ])
+              code = code[:start] + new_hint + code[end:]
+
+          if next_button_add not in code:
               raise SystemExit("Next-level button was not attached")
           if "hintUntil = System.currentTimeMillis() + 5000L;" not in code:
               raise SystemExit("Hint duration patch failed")
           source.write_text(code, encoding="utf-8")
           PY
+          grep -Fq "Arrays.fill(row, 1)" app/src/main/java/ir/neonescape/game/MainActivity.java
           grep -Fq "Arrays.fill(row, 1)" app/src/main/java/ir/neonescape/game/MainActivity.java
 
       - name: Build debug and release APKs

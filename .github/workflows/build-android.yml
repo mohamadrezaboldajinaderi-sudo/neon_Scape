@@ -5,7 +5,6 @@ on:
     branches: [main]
     paths:
       - "android-source/**"
-      - "android-assets/**"
       - "app/**"
       - "settings.gradle"
       - "build.gradle"
@@ -49,22 +48,17 @@ jobs:
         with:
           gradle-version: "8.11.1"
 
-      - name: Restore native Java source and game assets
+      - name: Restore native source and vector artwork
         shell: bash
         run: |
-          mkdir -p app/src/main/java/ir/neonescape/game app/src/main/res/drawable-nodpi app/src/main/res/raw app/src/main/res/drawable
+          mkdir -p app/src/main/java/ir/neonescape/game app/src/main/res/drawable
+          cat android-source/parts/MainActivity-*.txt > android-source/MainActivity.java.gz.b64
           base64 --decode android-source/MainActivity.java.gz.b64 | gzip --decompress > app/src/main/java/ir/neonescape/game/MainActivity.java
           test -s app/src/main/java/ir/neonescape/game/MainActivity.java
-          for encoded in android-assets/*.b64; do
-            name="$(basename "$encoded" .b64)"
-            case "$name" in
-              *.png) target="app/src/main/res/drawable-nodpi/$name" ;;
-              *.ogg) target="app/src/main/res/raw/$name" ;;
-              *) echo "Unsupported Android asset: $name"; exit 1 ;;
-            esac
-            base64 --decode "$encoded" > "$target"
-            test -s "$target"
-          done
+          test -s app/src/main/res/drawable/hero_bot.xml
+          test -s app/src/main/res/drawable/crystal_sprite.xml
+          test -s app/src/main/res/drawable/energy_sprite.xml
+          test -s app/src/main/res/drawable/portal_sprite.xml
           python3 - <<'PY'
           from pathlib import Path
           source = Path("app/src/main/java/ir/neonescape/game/MainActivity.java")
@@ -135,7 +129,7 @@ jobs:
                   "        }",
                   "        hintPath = bestPath;",
                   "        hintsUsed++;",
-                  "        playSfx(sfxMove);",
+                  "        playSfx(SFX_MOVE);",
                   "        hintUntil = System.currentTimeMillis() + 5000L;",
                   "        score -= 10;",
                   "        Toast.makeText(this, crystals.isEmpty() ? \"مسیر دروازه خروج نمایش داده شد.\" : \"مسیر نزدیک‌ترین کریستال نمایش داده شد.\", Toast.LENGTH_SHORT).show();",

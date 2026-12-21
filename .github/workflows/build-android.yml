@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "android-source/**"
+      - "android-assets/**"
       - "app/**"
       - "settings.gradle"
       - "build.gradle"
@@ -48,13 +49,30 @@ jobs:
         with:
           gradle-version: "8.11.1"
 
-      - name: Restore native source and vector artwork
+      - name: Restore native source, vector artwork, WebP graphics and audio
         shell: bash
         run: |
           mkdir -p app/src/main/java/ir/neonescape/game app/src/main/res/drawable
           cat android-source/parts/MainActivity-*.txt > android-source/MainActivity.java.gz.b64
           base64 --decode android-source/MainActivity.java.gz.b64 | gzip --decompress > app/src/main/java/ir/neonescape/game/MainActivity.java
           test -s app/src/main/java/ir/neonescape/game/MainActivity.java
+          python3 -m venv "$RUNNER_TEMP/neon-assets-venv"
+          "$RUNNER_TEMP/neon-assets-venv/bin/python" -m pip install --disable-pip-version-check --quiet Pillow
+          base64 --decode android-assets/generate_assets.py.gz.b64 | gzip --decompress > "$RUNNER_TEMP/generate_assets.py"
+          "$RUNNER_TEMP/neon-assets-venv/bin/python" "$RUNNER_TEMP/generate_assets.py" app/src/main/res
+          test -s app/src/main/res/drawable-nodpi/app_icon.webp
+          test -s app/src/main/res/drawable-nodpi/home_banner.webp
+          test -s app/src/main/res/drawable-nodpi/asset_gem.webp
+          test -s app/src/main/res/drawable-nodpi/asset_coin.webp
+          test -s app/src/main/res/drawable-nodpi/asset_pit.webp
+          test -s app/src/main/res/drawable-nodpi/asset_portal.webp
+          test -s app/src/main/res/drawable-nodpi/world_city.webp
+          test -s app/src/main/res/drawable-nodpi/world_forest.webp
+          test -s app/src/main/res/drawable-nodpi/world_lava.webp
+          test -s app/src/main/res/drawable-nodpi/world_ice.webp
+          test -s app/src/main/res/raw/neon_ambient.wav
+          test -s app/src/main/res/raw/sfx_coin.wav
+          test -s app/src/main/res/raw/sfx_pit.wav
           test -s app/src/main/res/drawable/hero_bot.xml
           test -s app/src/main/res/drawable/crystal_sprite.xml
           test -s app/src/main/res/drawable/energy_sprite.xml
@@ -226,7 +244,7 @@ jobs:
           Store acceptance is subject to Myket's review and requirements.
           TXT
           zip -qr dist/Neon-Maze-Android-Source.zip \
-            settings.gradle build.gradle gradle.properties app docs metadata android-source README.md
+            settings.gradle build.gradle gradle.properties app docs metadata android-source android-assets README.md -x 'app/build/*'
 
       - name: Upload APKs and source archive
         uses: actions/upload-artifact@v4
